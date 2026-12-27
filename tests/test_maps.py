@@ -183,3 +183,21 @@ def test_static_map_without_hotspots(city, rasters, tmp_path):
     out = static_map(city, res.uhi, cells_no_hot, tmp_path / "no_hot.png")
     assert out.is_file()
     assert out.stat().st_size > 0
+
+
+def test_static_map_labels_describe_surface_temperature(city, rasters, tmp_path, monkeypatch):
+    import matplotlib.pyplot as plt
+
+    result = analyze(city, *rasters)
+    figures = []
+    with monkeypatch.context() as patch:
+        patch.setattr(plt, "close", figures.append)
+        static_map(city, result.uhi, result.cells, tmp_path / "map.png")
+    fig = figures[-1]
+    try:
+        assert fig.axes[0].get_title() == (
+            f"{city.name} · surface heat island\n{city.period.start} → {city.period.end}"
+        )
+        assert fig.axes[1].get_ylabel() == "Surface heat island (°C)"
+    finally:
+        plt.close(fig)
