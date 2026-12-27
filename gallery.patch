@@ -1,0 +1,16 @@
+diff --git a/tests/test_build_gallery.py b/tests/test_build_gallery.py
+index 0c2baf7..304c4fd 100644
+--- a/tests/test_build_gallery.py
++++ b/tests/test_build_gallery.py
+@@ -246,7 +246,10 @@ def test_list_json_reads_env_and_validates(monkeypatch, capsys):
+ 
+     monkeypatch.setenv("CITIES_INPUT", "")
+     assert build_gallery.cli(["--list-json"]) == 0
+-    assert set(json.loads(capsys.readouterr().out)) == {"concepcion", "santiago", "valparaiso"}
++    city_dir = SCRIPT_PATH.parents[1] / "src" / "openuhi" / "cities"
++    available = {path.stem for path in city_dir.glob("*.yaml")}
++    assert available
++    assert set(json.loads(capsys.readouterr().out)) == available
+ 
+     monkeypatch.setenv("CITIES_INPUT", "valparaiso nope")
+     assert build_gallery.cli(["--list-json"]) == 1
