@@ -92,3 +92,59 @@ def test_dmc_requires_token(monkeypatch):
     monkeypatch.delenv("OPENUHI_DMC_TOKEN", raising=False)
     with pytest.raises(RuntimeError):
         connectors.get("dmc", codes=["330020"]).fetch(BBOX, dt.date(2025, 1, 1), dt.date(2025, 1, 2))
+
+
+@pytest.fixture
+def dmc(monkeypatch):
+    monkeypatch.setenv("OPENUHI_DMC_USER", "u")
+    monkeypatch.setenv("OPENUHI_DMC_TOKEN", "test-token")
+    return connectors.get("dmc", codes=["330020"])
+
+
+def test_dmc_fetch_includes_both_boundary_dates(dmc, monkeypatch):
+    calls = []
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"datosEstaciones": {
+                "estacion": {"codigoNacional": "330020", "nombreEstacion": "Quinta Normal",
+                             "latitud": "-33.445", "longitud": "-70.683"},
+                "datos": [{"momento": f"2025-01-{day:02d} 19:00:00", "temperatura": f"{day}.4 °C"}
+                          for day in (9, 10, 11, 12)]}}
+
+    def get(url, *, params, timeout):
+        assert params == {"usuario": "u", "token": "test-token"}
+        assert timeout > 0
+        calls.append(url)
+        return Response()
+
+    monkeypatch.setattr("requests.get", get)
+    result = dmc.fetch(BBOX, dt.date(2025, 1, 10), dt.date(2025, 1, 11))
+    assert len(calls) == 1 and calls[0].endswith("/330020/2025/01")
+    assert list(result.columns) == COLUMNS and result.crs.to_epsg() == 4326
+    assert result.time.dt.day.tolist() == [10, 11]
+    assert result.air_temp_c.tolist() == [10.4, 11.4]
+    assert result.station_id.tolist() == ["330020", "330020"]
+
+
+def test_dmc_fetch_no_codes_skips_http(dmc, monkeypatch):
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: pytest.fail("unexpected HTTP request"))
+    dmc.options["codes"] = []
+    result = dmc.fetch(BBOX, dt.date(2025, 1, 1), dt.date(2025, 1, 31))
+    assert result.empty and list(result.columns) == COLUMNS
+    assert result.crs.to_epsg() == 4326
+
+
+def test_dmc_fetch_propagates_http_errors(dmc, monkeypatch):
+    from requests import HTTPError
+
+    class Response:
+        def raise_for_status(self):
+            raise HTTPError("station unavailable")
+
+    monkeypatch.setattr("requests.get", lambda *args, **kwargs: Response())
+    with pytest.raises(HTTPError, match="station unavailable"):
+        dmc.fetch(BBOX, dt.date(2025, 1, 1), dt.date(2025, 1, 31))
